@@ -9,7 +9,6 @@ using Soenneker.Utils.Environment;
 using Soenneker.Utils.Process.Abstract;
 using System;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Soenneker.Extensions.ValueTask;
@@ -78,10 +77,10 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
             filePath = convertedFilePath;
         }
 
-        string swagger = await System.IO.File.ReadAllTextAsync(filePath, cancellationToken);
+        string swagger = await _fileUtil.Read(filePath, cancellationToken: cancellationToken);
         string converted = await _openApiConverter.Convert(SwaggerDefinitions.Normalize(swagger), cancellationToken);
         filePath = targetFilePath;
-        await System.IO.File.WriteAllTextAsync(filePath, converted, cancellationToken);
+        await _fileUtil.Write(filePath, converted, cancellationToken: cancellationToken);
 
         string fixedFilePath = Path.Combine(gitDirectory, "openapi.fixed.json");
         await _fileUtil.DeleteIfExists(fixedFilePath, cancellationToken: cancellationToken);
@@ -130,26 +129,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
             }
 
             // Delete all empty subdirectories
-            List<string> dirs = await _directoryUtil.GetAllDirectoriesRecursively(directoryPath, cancellationToken);
-            // Process children before parents without allocating LINQ sorting buffers.
-            dirs.Sort(static (left, right) => right.Length.CompareTo(left.Length));
-            foreach (string dir in dirs)
-            {
-                try
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!System.IO.Directory.EnumerateFileSystemEntries(dir).Any())
-                    {
-                        await _directoryUtil.Delete(dir, cancellationToken);
-                        if (_logger.IsEnabled(LogLevel.Information))
-                            _logger.LogInformation("Deleted empty directory: {DirectoryPath}", dir);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to delete directory: {DirectoryPath}", dir);
-                }
-            }
+            await _directoryUtil.DeleteEmptyDirectories(directoryPath, cancellationToken);
         }
         catch (Exception ex)
         {
